@@ -20,6 +20,21 @@ from lband_pipeline.spw_setup import linerest_dict_GHz
 from lband_pipeline.read_config_files import read_target_vsys_cfg, read_targets_vrange_cfg
 
 
+def round_cellsize(value, nsig=2):
+    '''
+    Round a cell size to `nsig` significant figures.
+
+    A fixed 0.1 arcsec rounding is fine at L-band but gives 0 or a coarse cell
+    at higher frequencies / more extended configurations.
+    '''
+    value = float(value)
+
+    if value == 0:
+        return 0.
+
+    return float(f"{value:.{nsig}g}")
+
+
 def cleanup_misc_quicklook(filename, remove_residual=True,
                            remove_psf=True,
                            remove_image=False):
@@ -226,7 +241,7 @@ def quicklook_line_imaging(myvis, thisgal, linespw_dict,
                 casalog.post(f"All data flagged for {this_imagename}. Skipping")
                 continue
 
-            this_cellsize = f"{round(cell_size[thisspw][0] * 0.8, 1)}{cell_size[thisspw][1]}"
+            this_cellsize = f"{round_cellsize(cell_size[thisspw][0] * 0.8)}{cell_size[thisspw][1]}"
 
             this_pblim = 0.5
 
@@ -445,7 +460,7 @@ def quicklook_continuum_imaging(myvis, contspw_dict,
                 casalog.post(f"All data flagged for {this_imagename}. Skipping")
                 continue
 
-            this_cellsize = f"{round(cell_size[thisspw][0] * 0.8, 1)}{cell_size[thisspw][1]}"
+            this_cellsize = f"{round_cellsize(cell_size[thisspw][0] * 0.8)}{cell_size[thisspw][1]}"
 
             this_pblim = 0.5
 

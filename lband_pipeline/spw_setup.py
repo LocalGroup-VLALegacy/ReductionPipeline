@@ -77,6 +77,9 @@ def create_spw_dict(myvis,
     '''
     Create the SPW dict from MS metadata. Split based on continuum and
     use the line dictionary to match line identifications.
+
+    With `continuum_only=True`, no line matching or target lookup is done and
+    every SPW is labeled `continuum_A#` / `continuum_B#` (any VLA band).
     '''
 
     if target_vsys_kms is None and not continuum_only:
@@ -180,7 +183,9 @@ def create_spw_dict(myvis,
 
         # Check if continuum or not. If so, assign a unique tag with
         # baseband and number.
-        if chan_width >= min_continuum_chanwidth_kHz * 1e3:
+        # With continuum_only there are no line SPWs, so every SPW is continuum
+        # regardless of channel width (the width cut is only meaningful at L-band).
+        if continuum_only or chan_width >= min_continuum_chanwidth_kHz * 1e3:
 
             if bband.startswith("A"):
                 spw_label = "continuum_A{}".format(cont_A_count)
