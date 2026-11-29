@@ -48,7 +48,9 @@ The pipeline is meant to run in 2 steps, calling the scripts in casa from the co
 
 From this point, the interactive plotting and expanded weblog are created in a standard python >=3.8 environment using our [QAPlotter](https://github.com/LocalGroup-VLALegacy/QAPlotter) tool.
 
-Additional support for continuum-only L-band data, or other VLA bands, may be added in the future.
+Continuum-only data at any VLA band (no line SPWs) uses `lband_pipeline/continuum_reduction_pipeline.py` instead. It runs the stock VLA pipeline stages on the SDM, images only the calibrators with the stock imaging stages, and makes the continuum splits, target quicklook images and QA text products. It needs no config files:
+
+    >>> casa --pipeline -c continuum_reduction_pipeline.py <SDM_name>
 
 # Calling the pipeline scripts
 

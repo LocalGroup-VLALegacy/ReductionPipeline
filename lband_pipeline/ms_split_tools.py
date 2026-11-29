@@ -33,9 +33,14 @@ def get_continuum_spws(spw_dict, baseband='both', return_string=True):
 
     '''
 
-    all_valids_bbs = ['A0C0', 'B0D0']
+    # Basebands present in the continuum SPWs. The names depend on the band
+    # (A0C0/B0D0 at L-band, A1C1/B1D1 at C and X, A2C2/B2D2 at Ku, ...), so
+    # read them from the dict rather than assuming the L-band names.
+    all_valids_bbs = sorted(set([spw_dict[spwid]['baseband'] for spwid in spw_dict
+                                 if "continuum" in spw_dict[spwid]['label']]))
 
     if baseband == 'both':
+        # Any continuum baseband.
         valids_bbs = all_valids_bbs
     else:
         valids_bbs = [baseband]
