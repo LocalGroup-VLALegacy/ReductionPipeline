@@ -345,7 +345,7 @@ def interpolate_bandpass(tablename,
                 for i in range(dat_shape[1]):
                     # Skip if too few points:
                     if (rolled_array[i].mask == False).sum() < poly_order + 1:
-                        smooth_dat[pol, i, ant] = np.NaN
+                        smooth_dat[pol, i, ant] = np.nan
                         continue
 
                     # try:
