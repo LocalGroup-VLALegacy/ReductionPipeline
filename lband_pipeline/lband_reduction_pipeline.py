@@ -200,14 +200,12 @@ if not skip_pipeline:
                              " were tagged. Remove {0} and re-run.\n{1}"
                              .format(myvis, "\n".join(spw_mismatches)))
 
-        # Identify which SPW is the HI line
-        hi_spw = None
-        for spwid in spw_dict:
-            if "HI" in spw_dict[spwid]['label']:
-                hi_spw = spwid
-                break
+        # Identify the HI line SPWs. Targets with different correlator setups
+        # each have their own.
+        hi_spws = sorted(spwid for spwid in spw_dict
+                         if "HI" in spw_dict[spwid]['label'])
 
-        if hi_spw is None:
+        if len(hi_spws) == 0:
             raise ValueError("Unable to identify the HI SPW.")
 
         # Continuum SPWs that also cover the HI line. These need the same MW
@@ -256,7 +254,7 @@ if not skip_pipeline:
 
         # Flag the MW HI absorption on the calibrators, in the HI SPW and in
         # any continuum SPW covering the same frequency.
-        for thisspw in set([hi_spw] + list(hi_spw_continuum)):
+        for thisspw in sorted(set(hi_spws) | set(hi_spw_continuum)):
             flag_hi_foreground(myvis,
                                calibrator_line_range_kms,
                                thisspw,
@@ -313,7 +311,7 @@ if not skip_pipeline:
 
         # We need to interpolate over MW absorption in the bandpass
         # These channels should be flagged in the calibrators.
-        bandpass_with_gap_interpolation(myvis, hi_spw,
+        bandpass_with_gap_interpolation(myvis, hi_spws,
                                         search_string="test",
                                         task_string="hifv_testBPdcals")
 
@@ -339,7 +337,7 @@ if not skip_pipeline:
                        weakbp=False,
                        refantignore=refantignore)
 
-        bandpass_with_gap_interpolation(myvis, hi_spw,
+        bandpass_with_gap_interpolation(myvis, hi_spws,
                                         search_string='final',
                                         task_string='hifv_finalcals')
 

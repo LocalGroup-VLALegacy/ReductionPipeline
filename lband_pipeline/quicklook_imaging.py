@@ -14,6 +14,7 @@ from casatools import msmetadata
 casalog = logsink()
 
 from lband_pipeline.spw_setup import linerest_dict_GHz
+from lband_pipeline.spw_targets import match_galaxy, target_field_spws
 
 # from lband_pipeline.target_setup import (target_line_range_kms,
 #                                          target_vsys_kms)
@@ -129,7 +130,7 @@ def quicklook_line_imaging(myvis, thisgal, linespw_dict,
 
     mymsmd = myms.metadata()
 
-    target_fields = mymsmd.fieldsforintent("*TARGET*", True)
+    field_spws = target_field_spws(mymsmd)
 
     mymsmd.close()
     myms.close()
@@ -138,6 +139,13 @@ def quicklook_line_imaging(myvis, thisgal, linespw_dict,
     exp_sens = {}
 
     t0 = datetime.datetime.now()
+
+    # Only this galaxy's fields: the velocity range above is specific to it.
+    target_fields = [field for field in field_spws
+                     if match_galaxy(field, target_vsys_kms) == thisgal]
+
+    if len(target_fields) == 0:
+        casalog.post(f"No target fields match {thisgal}. Skipping line imaging.")
 
     # Loop through targets and line SPWs
     for target_field in target_fields:
@@ -152,7 +160,11 @@ def quicklook_line_imaging(myvis, thisgal, linespw_dict,
         cell_size = {}
         imsizes = []
 
-        for thisspw_info in line_spws:
+        # Only the SPWs this field was observed in.
+        field_line_spws = [info for info in line_spws
+                           if int(info[0]) in field_spws[target_field]]
+
+        for thisspw_info in field_line_spws:
 
             thisspw, line_name = thisspw_info
 
@@ -212,7 +224,7 @@ def quicklook_line_imaging(myvis, thisgal, linespw_dict,
 
         this_imsize = min(imsize_max, max(imsizes))
 
-        for thisspw_info in line_spws:
+        for thisspw_info in field_line_spws:
 
             thisspw, line_name = thisspw_info
 
@@ -353,7 +365,8 @@ def quicklook_continuum_imaging(myvis, contspw_dict,
 
     mymsmd = myms.metadata()
 
-    target_fields = mymsmd.fieldsforintent("*TARGET*", True)
+    field_spws = target_field_spws(mymsmd)
+    target_fields = list(field_spws)
 
     mymsmd.close()
     myms.close()
@@ -373,7 +386,10 @@ def quicklook_continuum_imaging(myvis, contspw_dict,
         cell_size = {}
         imsizes = []
 
-        for thisspw in continuum_spws:
+        field_cont_spws = [spw for spw in continuum_spws
+                           if int(spw) in field_spws[target_field]]
+
+        for thisspw in field_cont_spws:
 
             casalog.post(f"Quick look imaging of field {target_field} SPW {thisspw}")
 
@@ -433,7 +449,7 @@ def quicklook_continuum_imaging(myvis, contspw_dict,
 
         this_imsize = min(imsize_max, max(imsizes))
 
-        for thisspw in continuum_spws:
+        for thisspw in field_cont_spws:
 
             casalog.post(f"Quick look imaging of field {target_field} SPW {thisspw}")
 

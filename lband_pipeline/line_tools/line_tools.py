@@ -169,7 +169,12 @@ def bandpass_with_gap_interpolation(myvis, hi_spwid,
 
     Parameters
     ----------
-
+    myvis : str
+        MS name.
+    hi_spwid : int or list of int
+        The HI SPW(s).
+    search_string : str, optional
+    task_string : str, optional
     '''
 
     # Look for BP table
@@ -197,7 +202,7 @@ def bandpass_with_gap_interpolation(myvis, hi_spwid,
     # Add better interpolation scheme. This should only be need for HI?
 
     interpolate_bandpass(bpname,
-                         spw_ids=[hi_spwid],
+                         spw_ids=[int(spwid) for spwid in np.atleast_1d(hi_spwid)],
                          poly_order=2,  # Works well from Josh and Eric's testing
                          add_residuals=False,  # We re-add residuals to match the noise in the gap
                          backup_table=True,  # A backup table is always made.

@@ -18,14 +18,18 @@ so `listsdm` is the one API that hands back structured data.
 what gives us the baseband tag ("A0C0"), so `SpectralWindow.xml` is read
 directly for that one field.
 
-Two differences from `create_spw_dict`, neither of which can change a line
-match here:
+Two differences from `create_spw_dict`, neither of which can change which SPWs
+are line SPWs:
 
 1. Frequencies are TOPO (built from `reffreq` + i * `chanwidth`) rather than
    LSRK via `ms.cvelfreqs`. The TOPO<->LSRK difference is at most ~30 km/s
-   (~142 kHz at 1.42 GHz) against SPW bandwidths of >= 8 MHz.
-2. The target galaxy is matched against the `source` name of OBSERVE_TARGET
+   (~142 kHz at 1.42 GHz) against SPW bandwidths of >= 8 MHz. It can still move
+   a recombination line across an SPW edge, so `compare_spw_dicts` ignores those.
+2. The target galaxies are matched against the `source` name of OBSERVE_TARGET
    scans rather than against MS field names.
+
+This is also where a track is checked before import: every target must have an HI
+SPW of its own, and every target line SPW must have calibrators.
 
 Because of (1), this dict is only used to choose `specline_spws`. The
 authoritative SPW dict saved to `spw_definitions.npy` is still built from the MS
@@ -38,7 +42,11 @@ from xml.dom import minidom
 
 from lband_pipeline.spw_setup import linerest_dict_GHz
 from lband_pipeline.line_tools.line_flagging import lines_rest2obs
-from lband_pipeline.read_config_files import read_target_vsys_cfg
+from lband_pipeline.read_config_files import (read_target_vsys_cfg,
+                                              read_targets_vrange_cfg)
+from lband_pipeline.spw_targets import (label_line_spws, check_target_spws,
+                                        check_calibrator_coverage,
+                                        lines_without_rrls)
 
 
 def read_sdm_spw_names(sdm_name):
@@ -147,7 +155,8 @@ def create_spw_dict_from_sdm(sdm_name,
                              target_vsys_kms=None,
                              min_continuum_chanwidth_kHz=50,
                              allow_failed_line_identification=True,
-                             scandict=None):
+                             scandict=None,
+                             target_line_range_kms=None):
     '''
     Create the SPW dict from SDM metadata, matching the record format of
     `spw_setup.create_spw_dict` so the same consumers work on either.
@@ -172,6 +181,10 @@ def create_spw_dict_from_sdm(sdm_name,
     scandict : dict, optional
         Pre-computed `casatasks.listsdm` output. Only intended for testing
         without CASA; normally left as None so listsdm is called here.
+
+    target_line_range_kms : dict, optional
+        Protected velocity ranges per target, used to warn about partial HI
+        coverage. Read from the config file when not given.
 
     Returns
     -------
@@ -200,6 +213,9 @@ def create_spw_dict_from_sdm(sdm_name,
         # Will read from config file defined in `config_files/master_config.cfg`
         target_vsys_kms = read_target_vsys_cfg(filename=None)
 
+    if target_line_range_kms is None:
+        target_line_range_kms = read_targets_vrange_cfg(filename=None)
+
     spw_names = read_sdm_spw_names(sdm_name)
 
     # Collect the science scans and the SPWs they use.
@@ -219,31 +235,8 @@ def create_spw_dict_from_sdm(sdm_name,
     if len(science_scans) == 0:
         raise ValueError("Unable to find any OBSERVE_TARGET scans in {}".format(sdm_name))
 
-    # Identify which target we're looking at.
-    # Some of the archival data has a setup scan labeled as a target, so loop
-    # until we find a source defined in our target dictionary.
-    gal_vsys = None
-    for this_source in target_sources:
-        for gal in target_vsys_kms:
-            if gal in this_source:
-                gal_vsys = target_vsys_kms[gal]
-                break
-
-        if gal_vsys is not None:
-            break
-
-    if gal_vsys is None:
-        raise ValueError("Cannot identify which target galaxy is observed"
-                         " from source names {}".format(target_sources))
-
-    # Convert rest to observed based on the target
-    lineobs_dict_GHz = {}
-    for line in linerest_dict_GHz:
-        lineobs_dict_GHz[line] = lines_rest2obs(linerest_dict_GHz[line], gal_vsys)
-
-    # Gather the per-SPW properties from the science scans. All science scans
-    # share a correlator setup, but loop over all of them so a partial config
-    # in the first scan cannot silently drop an SPW.
+    # Gather the per-SPW properties from the science scans. Targets can use
+    # different correlator setups, so every scan is needed.
     sdm_spw_props = {}
 
     for scannum in science_scans:
@@ -276,6 +269,29 @@ def create_spw_dict_from_sdm(sdm_name,
 
     sdm_to_ms_spwid = dict((spwid, msid) for msid, spwid in enumerate(all_sdm_spwids))
 
+    # Which (predicted MS) SPWs each target uses.
+    field_spws = {}
+    for scannum in science_scans:
+        these_spws = scan_spw_properties(scandict, scannum)[0]
+        field_spws.setdefault(scandict[scannum]['source'], set()).update(
+            sdm_to_ms_spwid[int(spwid)] for spwid in these_spws)
+
+    # TOPO channel edges. chanwidth is signed for lower-sideband windows.
+    spw_edges = {}
+    for spwid, props in sdm_spw_props.items():
+        freq_a = props['reffreq']
+        freq_b = freq_a + props['chanwidth'] * (props['nchan'] - 1)
+        spw_edges[sdm_to_ms_spwid[spwid]] = (min(freq_a, freq_b), max(freq_a, freq_b))
+
+    line_edges = {}
+    for spwid, props in sdm_spw_props.items():
+        if abs(props['chanwidth']) < min_continuum_chanwidth_kHz * 1e3:
+            ms_spwid = sdm_to_ms_spwid[spwid]
+            line_edges[ms_spwid] = spw_edges[ms_spwid]
+
+    line_labels = label_line_spws(line_edges, field_spws, target_vsys_kms,
+                                  linerest_dict_GHz, lines_rest2obs)
+
     # Counters for continuum windows in basebands A0C0, B0D0.
     cont_A_count = 0
     cont_B_count = 0
@@ -296,17 +312,9 @@ def create_spw_dict_from_sdm(sdm_name,
 
         spw_name = spw_names[spwid]
 
-        if spwid not in sdm_to_ms_spwid:
-            raise ValueError("Unable to map SDM SPW {0} to an MS SPW id.".format(spwid))
-
         ms_spwid = sdm_to_ms_spwid[spwid]
 
-        # TOPO channel edges. chanwidth is signed for lower-sideband windows.
-        freq_a = these_props['reffreq']
-        freq_b = freq_a + chan_width * (nchan - 1)
-
-        freq_min_topo = min(freq_a, freq_b)
-        freq_max_topo = max(freq_a, freq_b)
+        freq_min_topo, freq_max_topo = spw_edges[ms_spwid]
 
         # Convert from Hz to kHz to match `create_spw_dict`
         ctr_freq = (0.5 * (freq_min_topo + freq_max_topo)) / 1e3
@@ -329,27 +337,17 @@ def create_spw_dict_from_sdm(sdm_name,
                 spw_label = "continuum_B{}".format(cont_B_count)
                 cont_B_count += 1
 
-        # Otherwise do a line match
+        # Otherwise use the line match
         else:
 
-            line_match = []
-
-            for line in lineobs_dict_GHz:
-
-                obs_freq = lineobs_dict_GHz[line] * 1e9
-
-                if obs_freq > freq_min_topo and obs_freq < freq_max_topo:
-
-                    line_match.append(line)
-
-            if len(line_match) == 0:
+            if ms_spwid not in line_labels:
                 if allow_failed_line_identification:
                     print("No spectral line found for SPW {}".format(ms_spwid))
                     continue
                 else:
                     raise ValueError("Unable to match spectral line.")
 
-            spw_label = "-".join(line_match)
+            spw_label = line_labels[ms_spwid]
 
         spw_dict[ms_spwid] = {'label': spw_label,
                               'origname': spw_name,
@@ -358,6 +356,16 @@ def create_spw_dict_from_sdm(sdm_name,
                               'centerfreq': ctr_freq,
                               'baseband': bband,
                               'freq_0_topo': freq_min_topo}
+
+    check_target_spws(spw_dict, field_spws, spw_edges, target_vsys_kms,
+                      target_line_range_kms, linerest_dict_GHz['HI'], lines_rest2obs)
+
+    all_scans = [(str(scandict[scannum]['intent']),
+                  set(sdm_to_ms_spwid[int(spwid)]
+                      for spwid in scan_spw_properties(scandict, scannum)[0]))
+                 for scannum in scandict]
+
+    check_calibrator_coverage(spw_dict, field_spws, all_scans)
 
     return spw_dict, target_sources
 
@@ -402,10 +410,17 @@ def compare_spw_dicts(sdm_spw_dict, ms_spw_dict):
 
         for key in ['origname', 'label']:
 
-            if sdm_spw_dict[spwid][key] != ms_spw_dict[spwid][key]:
+            sdm_value = sdm_spw_dict[spwid][key]
+            ms_value = ms_spw_dict[spwid][key]
+
+            if key == 'label':
+                differs = lines_without_rrls(sdm_value) != lines_without_rrls(ms_value)
+            else:
+                differs = sdm_value != ms_value
+
+            if differs:
                 mismatches.append("SPW {0} {1}: SDM gives {2}, MS gives {3}."
                                   .format(spwid, key,
-                                          sdm_spw_dict[spwid][key],
-                                          ms_spw_dict[spwid][key]))
+                                          sdm_value, ms_value))
 
     return mismatches
