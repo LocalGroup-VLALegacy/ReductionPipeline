@@ -17,6 +17,7 @@ import os
 
 from lband_pipeline.line_tools.line_flagging import lines_rest2obs
 from lband_pipeline.read_config_files import read_target_vsys_cfg
+from lband_pipeline.spw_targets import label_line_spws, target_field_spws
 
 # This is all lines in L-band that we care about
 # Most of the RRLs aren't observed, this is just complete
@@ -78,6 +79,10 @@ def create_spw_dict(myvis,
     Create the SPW dict from MS metadata. Split based on continuum and
     use the line dictionary to match line identifications.
 
+    The SPWs are those of every TARGET scan: targets in one track can use
+    different correlator setups. Lines are matched using the velocities of the
+    targets that observe each SPW.
+
     With `continuum_only=True`, no line matching or target lookup is done and
     every SPW is labeled `continuum_A#` / `continuum_B#` (any VLA band).
     '''
@@ -99,47 +104,20 @@ def create_spw_dict(myvis,
 
     spw_dict = {}
 
-    science_scans = metadata.scansforintent("*TARGET*")
-    science_field0 = metadata.fieldsforscan(science_scans[0])[0]
+    field_spws = target_field_spws(metadata)
+    spw_ids = sorted(set().union(*field_spws.values()))
 
-    # Our SPW setup is the same for all fields.
-    spw_ids = metadata.spwsforfield(science_field0)
-
-    gal_vsys = None
-
-    # Identify which target we're looking at.
-    # Some of the archival data has a setup scan labeled as a target.
-    # Because of this, we will loop through targets until we find one defined
-    # in our target dictionary.
-    lineobs_dict_GHz = {}
+    line_labels = {}
 
     if not continuum_only:
-        for targ_scan in science_scans:
+        line_edges = {}
+        for spwid in spw_ids:
+            if metadata.chanwidths(spwid)[0] < min_continuum_chanwidth_kHz * 1e3:
+                freqs_lsrk = myms.cvelfreqs(spwids=[spwid], outframe='LSRK')
+                line_edges[spwid] = (freqs_lsrk.min(), freqs_lsrk.max())
 
-            targ_fieldname = metadata.fieldnames()[metadata.fieldsforscan(targ_scan)[0]]
-
-            gal_vsys = None
-            for gal in target_vsys_kms:
-
-                if gal in targ_fieldname:
-                    gal_vsys = target_vsys_kms[gal]
-                    break
-
-            if gal_vsys is not None:
-                break
-
-        if gal_vsys is None:
-            raise ValueError("Cannot identify which target galaxy is observed"
-                            " from field name {}".format(targ_fieldname))
-
-        # Below is a sketch of doing this for all target fields if there are
-        # multiple target galaxies.
-        # np.array(metadata.fieldnames())[metadata.fieldsforintent("*TARGET*")]
-
-        # Convert rest to observed based on the target
-        for line in linerest_dict_GHz:
-
-            lineobs_dict_GHz[line] = lines_rest2obs(linerest_dict_GHz[line], gal_vsys)
+        line_labels = label_line_spws(line_edges, field_spws, target_vsys_kms,
+                                      linerest_dict_GHz, lines_rest2obs)
 
     # Counters for continuum windows in basebands A0C0, B0D0.
     cont_A_count = 0
@@ -194,27 +172,17 @@ def create_spw_dict(myvis,
                 spw_label = "continuum_B{}".format(cont_B_count)
                 cont_B_count += 1
 
-        # Otherwise do a line match
+        # Otherwise use the line match
         else:
 
-            line_match = []
-
-            for line in lineobs_dict_GHz:
-
-                obs_freq = lineobs_dict_GHz[line] * 1e9
-
-                if obs_freq > freqs_lsrk.min() and obs_freq < freqs_lsrk.max():
-
-                    line_match.append(line)
-
-            if len(line_match) == 0:
+            if spwid not in line_labels:
                 if allow_failed_line_identification:
                     print("No spectral line found for SPW {}".format(spwid))
                     continue
                 else:
                     raise ValueError("Unable to match spectral line.")
 
-            spw_label = "-".join(line_match)
+            spw_label = line_labels[spwid]
 
         spw_dict[spwid] = {'label': spw_label,
                            'origname': spw_name,

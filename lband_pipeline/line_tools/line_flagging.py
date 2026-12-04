@@ -78,6 +78,10 @@ def flag_hi_foreground(myvis,
 
     field_names = np.asarray(mymsmd.fieldnames())[field_nums]
 
+    # Calibrators need not observe every SPW (e.g. one phase calibrator per
+    # correlator setup), and flagdata fails on an empty selection.
+    fields_in_spw = set(mymsmd.fieldsforspw(int(hi_spw_num), True))
+
     mymsmd.close()
 
     # Loop through the field names, identify in calibrator_line_range_kms,
@@ -93,6 +97,10 @@ def flag_hi_foreground(myvis,
     vels_lsrk = lines_freq2vels(freqs_lsrk, hi_restfreq)
 
     for field in field_names:
+
+        if field not in fields_in_spw:
+            casalog.post('Calibrator {0} has no data in SPW {1}. Skipping.'.format(field, hi_spw_num))
+            continue
 
         if field not in calibrator_line_range_kms:
             casalog.post('Unable to locate calibrator {} in calibrator list.'.format(field))
