@@ -51,6 +51,8 @@ from lband_pipeline.quicklook_imaging import quicklook_continuum_imaging
 
 from lband_pipeline.ms_split_tools import split_ms_final_all
 
+from lband_pipeline.refant_inputs import read_refant_inputs
+
 # Check that DISPLAY is set. Otherwise, force an error
 # We need DISPLAY set for plotms to export png or txt files.
 if os.getenv('DISPLAY') is None:
@@ -59,13 +61,10 @@ if os.getenv('DISPLAY') is None:
 # Unset LD_LIBRARY_PATH. CASA isn't supposed to be using it anymore
 os.environ['LD_LIBRARY_PATH'] = ""
 
-# Read in to skip a refant if needed.
-refant_ignore_filename = 'refant_ignore.txt'
-if os.path.exists(refant_ignore_filename):
-    with open(refant_ignore_filename, 'r') as file:
-        refantignore = file.read().replace('\n', '')
-else:
-    refantignore = ""
+# Reference antennas: refant_ignore.txt (avoid these) and refant_keep.txt (use
+# only these, in order). A keep list is passed as `refant`, which the pipeline
+# uses as given, including in the hifv_testBPdcals reruns.
+refantignore, refant = read_refant_inputs()
 
 mySDM = sys.argv[-1]
 
@@ -190,7 +189,8 @@ if not skip_pipeline:
 
         hifv_testBPdcals(pipelinemode="automatic",
                          weakbp=False,
-                         refantignore=refantignore)
+                         refantignore=refantignore,
+                         refant=refant)
         h_save()
 
         hifv_checkflag(checkflagmode='bpd-vla')
@@ -198,21 +198,25 @@ if not skip_pipeline:
 
         hifv_semiFinalBPdcals(pipelinemode="automatic",
                               weakbp=False,
-                              refantignore=refantignore)
+                              refantignore=refantignore,
+                              refant=refant)
 
         hifv_checkflag(checkflagmode='allcals-vla')
         h_save()
 
         hifv_solint(pipelinemode="automatic",
-                    refantignore=refantignore)
+                    refantignore=refantignore,
+                    refant=refant)
 
         hifv_fluxboot(pipelinemode="automatic",
-                      refantignore=refantignore)
+                      refantignore=refantignore,
+                      refant=refant)
         h_save()
 
         hifv_finalcals(pipelinemode="automatic",
                        weakbp=False,
-                       refantignore=refantignore)
+                       refantignore=refantignore,
+                       refant=refant)
 
         hifv_applycals(pipelinemode="automatic",
                        flagdetailedsum=True,
