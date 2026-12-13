@@ -41,6 +41,7 @@ from casatasks import casalog
 # Additional QA plotting routines
 from lband_pipeline.qa_plotting import (make_qa_scan_figures,
                                         make_qa_tables,
+                                        make_weight_outlier_summary,
                                         run_all_uvstats,
                                         make_all_caltable_txt,
                                         make_all_flagsummary_data)
@@ -486,6 +487,14 @@ else:
 
     # Move these folders to the products folder.
     os.system("cp -r {0} {1}".format('scan_plots', products_folder))
+
+# Visibility weight outliers after hifv_statwt (infinite weights, and weights far above the
+# median; "hub" antennas per scan). A QA product for reviewers: suggested flag commands are written
+# to products/weight_outliers_flagcmds.txt and NOT applied. A failure here must not fail the run.
+try:
+    make_weight_outlier_summary(myvis, products_folder=products_folder)
+except Exception as exc:
+    casalog.post(f"Weight outlier QA check failed: {exc!r}", priority="WARN")
 
 # Make detailed uvresid plots.
 # These are to check if any calibrators have source structure not accounted for.
